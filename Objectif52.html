@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Roue de la Fortune (1 à 52)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top, #1e293b 0%, #0f172a 60%, #020617 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Animation du pointeur lors du passage des segments */
+        @keyframes pointerTick {
+            0% { transform: translateX(-50%) rotate(0deg); }
+            40% { transform: translateX(-50%) rotate(-18deg); }
+            100% { transform: translateX(-50%) rotate(0deg); }
+        }
+        .pointer-tick {
+            animation: pointerTick 0.12s ease-out;
+        }
+
+        /* Animation d'apparition des modales */
+        @keyframes modalPop {
+            0% { opacity: 0; transform: scale(0.85) translateY(12px); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .modal-pop {
+            animation: modalPop 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Scrollbar discrète pour l'historique */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+            border-radius: 999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.35);
+            border-radius: 999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.55);
+        }
+
+        #wheel-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: manipulation;
+        }
+
+        #confetti-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 60;
+        }
+    </style>
+</head>
+<body class="text-slate-100 antialiased selection:bg-amber-400 selection:text-slate-900">
+    <!-- Canvas de confettis -->
+    <canvas id="confetti-canvas"></canvas>
+
+    <!-- Conteneur principal -->
+    <div class="max-w-6xl mx-auto px-4 py-6 sm:py-8 flex flex-col gap-6">
+        <!-- En-tête -->
+        <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-slate-900/70 backdrop-blur-md border border-slate-800 rounded-2xl p-4 sm:px-6 shadow-xl">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-lg shadow-amber-500/20 text-slate-950 font-extrabold text-xl">
+                    52
+                </div>
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">Roue de la Fortune</h1>
+                    <div class="flex items-center gap-2 mt-0.5 text-xs sm:text-sm text-slate-400">
+                        <span class="inline-flex items-center gap-1.5 text-emerald-400 font-medium">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                            Sauvegarde auto active
+                        </span>
+                        <span class="text-slate-600">•</span>
+                        <span>Tirage sans remise (1 à 52)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Contrôles rapides -->
+            <div class="flex items-center gap-2.5 self-start sm:self-auto">
+                <div class="px-3.5 py-2 rounded-xl bg-slate-800/80 border border-slate-700/80 text-sm font-semibold text-slate-200 flex items-center gap-2">
+                    <span class="text-slate-400 font-normal">Restants :</span>
+                    <span id="remaining-count" class="text-amber-400 font-bold text-base">52</span>
+                    <span class="text-slate-500">/ 52</span>
+                </div>
+
+                <button id="sound-toggle-btn" type="button" aria-label="Activer ou désactiver le son"
+                    class="p-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-slate-200 transition active:scale-95 cursor-pointer"
+                    title="Activer / Couper le son">
+                    <!-- Icône Son Activé -->
+                    <svg id="icon-sound-on" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"></path>
+                    </svg>
+                    <!-- Icône Son Coupé -->
+                    <svg id="icon-sound-off" class="w-5 h-5 hidden text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M23 9l-6 6M17 9l6 6"></path>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- Grille principale : Roue à gauche, Historique & Sauvegarde à droite -->
+        <main class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <!-- Zone de la roue -->
+            <section class="lg:col-span-7 bg-slate-900/60 backdrop-blur-md border border-slate-800 rounded-3xl p-5 sm:p-8 shadow-2xl flex flex-col items-center">
+                <!-- Conteneur carré adaptatif de la roue -->
+                <div class="relative w-full max-w-[460px] aspect-square mx-auto select-none">
+                    <!-- Pointeur (flèche en haut) -->
+                    <div id="wheel-pointer" class="absolute -top-3 left-1/2 -translate-x-1/2 z-20 drop-shadow-[0_6px_10px_rgba(0,0,0,0.65)] pointer-events-none">
+                        <svg width="40" height="44" viewBox="0 0 40 44" fill="none">
+                            <path d="M20 42L4 10C2 6 5 2 9 2H31C35 2 38 6 36 10L20 42Z" fill="#F59E0B" stroke="#FFFFFF" stroke-width="2.5"/>
+                            <circle cx="20" cy="11" r="4" fill="#FFFFFF"/>
+                        </svg>
+                    </div>
+
+                    <!-- Anneau lumineux décoratif -->
+                    <div class="absolute inset-0 rounded-full ring-8 ring-slate-800/90 shadow-[0_0_50px_rgba(245,158,11,0.12)] overflow-hidden bg-slate-950">
+                        <canvas id="wheel-canvas"></canvas>
+                    </div>
+
+                    <!-- Bouton central GO -->
+                    <button id="center-spin-btn" type="button"
+                        class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-amber-300 via-amber-400 to-orange-500 text-slate-950 font-extrabold text-base sm:text-lg tracking-wider shadow-[0_0_25px_rgba(245,158,11,0.5)] border-4 border-white hover:scale-105 active:scale-95 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
+                        GO
+                    </button>
+                </div>
+
+                <!-- Boutons d'action sous la roue -->
+                <div class="mt-7 w-full max-w-[420px] flex flex-col sm:flex-row gap-3">
+                    <button id="spin-btn" type="button"
+                        class="flex-1 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-extrabold text-base shadow-lg shadow-amber-500/25 transition active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                        </svg>
+                        Tourner la roue
+                    </button>
+
+                    <button id="reset-btn" type="button"
+                        class="py-3.5 px-5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-sm sm:text-base transition active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                        </svg>
+                        Réinitialiser
+                    </button>
+                </div>
+
+                <p class="mt-3 text-xs text-slate-400 text-center">
+                    Astuce : appuyez sur la barre <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 font-mono">Espace</kbd> pour lancer la roue.
+                </p>
+            </section>
+
+            <!-- Panneau latéral : Historique & Export/Import -->
+            <aside class="lg:col-span-5 bg-slate-900/60 backdrop-blur-md border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl flex flex-col gap-5">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+                    <div>
+                        <h2 class="text-lg font-bold text-white">Historique des tirages</h2>
+                        <p class="text-xs text-slate-400 mt-0.5">Chaque numéro tiré est retiré de la roue.</p>
+                    </div>
+                    <span id="drawn-count" class="px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300">
+                        0 tiré
+                    </span>
+                </div>
+
+                <!-- Liste des numéros tirés -->
+                <div id="history-container" class="custom-scroll min-h-[220px] max-h-[360px] overflow-y-auto pr-1">
+                    <div id="history-empty" class="h-[200px] flex flex-col items-center justify-center text-center text-slate-500 border-2 border-dashed border-slate-800 rounded-2xl p-4">
+                        <svg class="w-10 h-10 mb-2 opacity-50" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6l4 2m6-2a10 10 0 11-20 0 10 10 0 0120 0z"></path>
+                        </svg>
+                        <p class="text-sm font-medium">Aucun tirage pour le moment</p>
+                        <p class="text-xs mt-1">Lancez la roue pour tirer votre premier numéro.</p>
+                    </div>
+                    <div id="history-list" class="flex flex-wrap gap-2 hidden"></div>
+                </div>
+
+                <!-- Actions de sauvegarde JSON -->
+                <div class="pt-4 border-t border-slate-800 flex flex-col gap-2.5">
+                    <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Sauvegarde / Transfert</p>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <button id="export-btn" type="button"
+                            class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-semibold transition active:scale-95 cursor-pointer flex items-center justify-center gap-1.5">
+                            <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                            </svg>
+                            Exporter JSON
+                        </button>
+
+                        <button id="import-btn" type="button"
+                            class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-semibold transition active:scale-95 cursor-pointer flex items-center justify-center gap-1.5">
+                            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+                            </svg>
+                            Importer JSON
+                        </button>
+                        <input id="import-file-input" type="file" accept=".json,application/json" class="hidden">
+                    </div>
+                </div>
+            </aside>
+        </main>
+    </div>
+
+    <!-- Modale de résultat -->
+    <div id="result-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+        <div class="modal-pop w-full max-w-sm bg-slate-900 border border-slate-700 rounded-3xl p-6 text-center shadow-2xl">
+            <p class="text-xs font-bold uppercase tracking-widest text-amber-400 mb-3">Numéro tiré</p>
+            <div id="modal-number" class="w-28 h-28 mx-auto rounded-full flex items-center justify-center text-5xl font-extrabold shadow-xl border-4 border-white mb-4">
+                1
+            </div>
+            <p id="modal-subtitle" class="text-sm text-slate-300 mb-6">
+                Il reste 51 numéros sur la roue.
+            </p>
+            <button id="close-result-btn" type="button"
+                class="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-extrabold text-sm sm:text-base transition active:scale-95 cursor-pointer">
+                Continuer
+            </button>
+        </div>
+    </div>
+
+    <!-- Modale de confirmation de réinitialisation -->
+    <div id="reset-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+        <div class="modal-pop w-full max-w-sm bg-slate-900 border border-slate-700 rounded-3xl p-6 text-center shadow-2xl">
+            <div class="w-14 h-14 mx-auto mb-3 rounded-full bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
+                <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
+                </svg>
+            </div>
+            <h3 class="text-lg font-bold text-white mb-1.5">Réinitialiser la roue ?</h3>
+            <p class="text-sm text-slate-400 mb-6">
+                Tous les 52 numéros seront remis sur la roue et l'historique sauvegardé sera effacé.
+            </p>
+            <div class="grid grid-cols-2 gap-3">
+                <button id="cancel-reset-btn" type="button"
+                    class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-sm transition cursor-pointer">
+                    Annuler
+                </button>
+                <button id="confirm-reset-btn" type="button"
+                    class="py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-bold text-sm transition cursor-pointer">
+                    Oui, réinitialiser
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast de notification -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 hidden px-4 py-3 rounded-xl bg-slate-800 border border-slate-600 text-sm font-medium text-white shadow-2xl transition-opacity duration-300">
+    </div>
+
+    <script>
+        (function () {
+            'use strict';
+
+            // --- Constantes ---
+            const TOTAL_NUMBERS = 52;
+            const STORAGE_KEY = 'roue_fortune_52_state_v1';
+
+            // Palette contrastée pour les 52 segments
+            const PALETTE = [
+                { bg: '#EF4444', text: '#FFFFFF' }, // Rouge
+                { bg: '#3B82F6', text: '#FFFFFF' }, // Bleu
+                { bg: '#10B981', text: '#FFFFFF' }, // Émeraude
+                { bg: '#F59E0B', text: '#0F172A' }, // Ambre
+                { bg: '#8B5CF6', text: '#FFFFFF' }, // Violet
+                { bg: '#EC4899', text: '#FFFFFF' }, // Rose
+                { bg: '#06B6D4', text: '#0F172A' }, // Cyan
+                { bg: '#F97316', text: '#FFFFFF' }  // Orange
+            ];
+
+            // --- État de l'application ---
+            let remainingNumbers = [];
+            let drawnHistory = [];
+            let soundEnabled = true;
+            let currentAngle = 0; // En radians
+            let isSpinning = false;
+            let lastSegmentIndex = -1;
+            let audioCtx = null;
+            let toastTimer = null;
+
+            // --- Éléments DOM ---
+            let canvas, ctx, confettiCanvas, confettiCtx;
+            let spinBtn, centerSpinBtn, resetBtn, soundToggleBtn, iconSoundOn, iconSoundOff;
+            let wheelPointer, remainingCountEl, drawnCountEl, historyListEl, historyEmptyEl;
+            let resultModal, modalNumberEl, modalSubtitleEl, closeResultBtn;
+            let resetModal, cancelResetBtn, confirmResetBtn;
+            let exportBtn, importBtn, importFileInput, toastEl;
+
+            // --- Utilitaires ---
+            function getSegmentColor(num) {
+                return PALETTE[(num - 1) % PALETTE.length];
+            }
+
+            function createFullNumberList() {
+                return Array.from({ length: TOTAL_NUMBERS }, (_, i) => i + 1);
+            }
+
+            function showToast(message) {
+                if (!toastEl) return;
+                toastEl.textContent = message;
+                toastEl.classList.remove('hidden', 'opacity-0');
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => {
+                    toastEl.classList.add('opacity-0');
+                    setTimeout(() => toastEl.classList.add('hidden'), 300);
+                }, 2800);
+            }
+
+            // --- Sauvegarde & Chargement localStorage ---
+            function saveStateToStorage() {
+                try {
+                    const payload = {
+                        remainingNumbers,
+                        drawnHistory,
+                        soundEnabled,
+                        updatedAt: new Date().toISOString()
+                    };
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+                } catch (err) {
+                    console.warn('Impossible de sauvegarder dans localStorage :', err);
+                }
+            }
+
+            function loadStateFromStorage() {
+                try {
+                    const raw = localStorage.getItem(STORAGE_KEY);
+                    if (!raw) {
+                        remainingNumbers = createFullNumberList();
+                        drawnHistory = [];
+                        soundEnabled = true;
+                        return;
+                    }
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed.remainingNumbers) && Array.isArray(parsed.drawnHistory)) {
+                        remainingNumbers = parsed.remainingNumbers;
+                        drawnHistory = parsed.drawnHistory;
+                        soundEnabled = typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true;
+                    } else {
+                        remainingNumbers = createFullNumberList();
+                        drawnHistory = [];
+                    }
+                } catch (err) {
+                    console.warn('Erreur de lecture localStorage, réinitialisation :', err);
+                    remainingNumbers = createFullNumberList();
+                    drawnHistory = [];
+                }
+            }
+
+            // --- Web Audio API (effets sonores sans fichiers externes) ---
+            function ensureAudioContext() {
+                if (!soundEnabled) return null;
+                try {
+                    if (!audioCtx) {
+                        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                        if (AudioContextClass) audioCtx = new AudioContextClass();
+                    }
+                    if (audioCtx && audioCtx.state === 'suspended') {
+                        audioCtx.resume();
+                    }
+                    return audioCtx;
+                } catch (err) {
+                    return null;
+                }
+            }
+
+            function playTickSound() {
+                const ac = ensureAudioContext();
+                if (!ac) return;
+                const osc = ac.createOscillator();
+                const gain = ac.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(680, ac.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(220, ac.currentTime + 0.035);
+                gain.gain.setValueAtTime(0.08, ac.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.035);
+                osc.connect(gain);
+                gain.connect(ac.destination);
+                osc.start();
+                osc.stop(ac.currentTime + 0.04);
+            }
+
+            function playWinSound() {
+                const ac = ensureAudioContext();
+                if (!ac) return;
+                const notes = [523.25, 659.25, 783.99, 1046.5];
+                notes.forEach((freq, idx) => {
+                    const osc = ac.createOscillator();
+                    const gain = ac.createGain();
+                    const start = ac.currentTime + idx * 0.09;
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, start);
+                    gain.gain.setValueAtTime(0.001, start);
+                    gain.gain.linearRampToValueAtTime(0.12, start + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
+                    osc.connect(gain);
+                    gain.connect(ac.destination);
+                    osc.start(start);
+                    osc.stop(start + 0.38);
+                });
+            }
+
+            function syncSoundIcons() {
+                if (!iconSoundOn || !iconSoundOff) return;
+                if (soundEnabled) {
+                    iconSoundOn.classList.remove('hidden');
+                    iconSoundOff.classList.add('hidden');
+                } else {
+                    iconSoundOn.classList.add('hidden');
+                    iconSoundOff.classList.remove('hidden');
+                }
+            }
+
+            // --- Mise à jour de l'interface ---
+            function updateUI() {
+                const count = remainingNumbers.length;
+                if (remainingCountEl) remainingCountEl.textContent = count;
+                if (drawnCountEl) {
+                    drawnCountEl.textContent = `${drawnHistory.length} tiré${drawnHistory.length > 1 ? 's' : ''}`;
+                }
+
+                const canSpin = count > 0 && !isSpinning;
+                if (spinBtn) spinBtn.disabled = !canSpin;
+                if (centerSpinBtn) centerSpinBtn.disabled = !canSpin;
+
+                if (historyListEl && historyEmptyEl) {
+                    if (drawnHistory.length === 0) {
+                        historyEmptyEl.classList.remove('hidden');
+                        historyListEl.classList.add('hidden');
+                        historyListEl.innerHTML = '';
+                    } else {
+                        historyEmptyEl.classList.add('hidden');
+                        historyListEl.classList.remove('hidden');
+                        historyListEl.innerHTML = drawnHistory.map((item, idx) => `
+                            <span class="inline-flex items-center justify-center min-w-[42px] h-10 px-2.5 rounded-xl font-bold text-sm shadow-md border ${idx === 0 ? 'ring-2 ring-amber-400 border-white scale-105' : 'border-white/20'}"
+                                  style="background-color: ${item.bg}; color: ${item.text};"
+                                  title="Tirage #${drawnHistory.length - idx}">
+                                ${item.value}
+                            </span>
+                        `).join('');
+                    }
+                }
+            }
+
+            // --- Dessin de la roue sur Canvas (compatible Retina/HiDPI) ---
+            function resizeAndDraw() {
+                if (!canvas || !ctx) return;
+                const parent = canvas.parentElement;
+                if (!parent) return;
+
+                const dpr = window.devicePixelRatio || 1;
+                const size = parent.clientWidth;
+                if (size === 0) return;
+
+                canvas.width = Math.round(size * dpr);
+                canvas.height = Math.round(size * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+                drawWheel(size);
+            }
+
+            function drawWheel(size) {
+                if (!ctx) return;
+                const cx = size / 2;
+                const cy = size / 2;
+                const radius = size / 2 - 4;
+
+                ctx.clearRect(0, 0, size, size);
+
+                const total = remainingNumbers.length;
+                if (total === 0) {
+                    ctx.fillStyle = '#0F172A';
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#F8FAFC';
+                    ctx.font = 'bold 20px Inter, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('Tous les numéros', cx, cy - 14);
+                    ctx.fillStyle = '#F59E0B';
+                    ctx.fillText('ont été tirés !', cx, cy + 16);
+                    return;
+                }
+
+                const sliceAngle = (Math.PI * 2) / total;
+
+                for (let i = 0; i < total; i++) {
+                    const num = remainingNumbers[i];
+                    const color = getSegmentColor(num);
+                    const startAngle = currentAngle + i * sliceAngle;
+                    const endAngle = startAngle + sliceAngle;
+
+                    // Segment
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy);
+                    ctx.arc(cx, cy, radius, startAngle, endAngle);
+                    ctx.closePath();
+                    ctx.fillStyle = color.bg;
+                    ctx.fill();
+
+                    // Bordure entre segments
+                    ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+                    ctx.lineWidth = total > 24 ? 1 : 2;
+                    ctx.stroke();
+
+                    // Numéro
+                    ctx.save();
+                    ctx.translate(cx, cy);
+                    ctx.rotate(startAngle + sliceAngle / 2);
+                    ctx.textAlign = 'right';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillStyle = color.text;
+
+                    const fontSize = total > 36 ? Math.max(10, radius * 0.062)
+                                   : total > 18 ? Math.max(12, radius * 0.075)
+                                   : Math.max(15, radius * 0.095);
+                    ctx.font = `800 ${fontSize}px Inter, sans-serif`;
+                    ctx.fillText(String(num), radius - 10, 0);
+                    ctx.restore();
+                }
+
+                // Bordure externe
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+            }
+
+            // Retourne l'index du segment situé sous le pointeur (en haut, -PI/2)
+            function getWinningIndex(angle) {
+                const total = remainingNumbers.length;
+                if (total === 0) return -1;
+                const sliceAngle = (Math.PI * 2) / total;
+                const pointerAngle = -Math.PI / 2;
+                let normalized = (pointerAngle - angle) % (Math.PI * 2);
+                if (normalized < 0) normalized += Math.PI * 2;
+                return Math.floor(normalized / sliceAngle) % total;
+            }
+
+            function triggerPointerTick() {
+                if (!wheelPointer) return;
+                wheelPointer.classList.remove('pointer-tick');
+                void wheelPointer.offsetWidth; // Force le reflow pour rejouer l'animation
+                wheelPointer.classList.add('pointer-tick');
+            }
+
+            // --- Animation de rotation ---
+            function startSpin() {
+                if (isSpinning || remainingNumbers.length === 0) return;
+
+                ensureAudioContext();
+                isSpinning = true;
+                updateUI();
+
+                const duration = 4200 + Math.random() * 1400;
+                const extraRotations = (6 + Math.floor(Math.random() * 4)) * Math.PI * 2;
+                const randomOffset = Math.random() * Math.PI * 2;
+                const startAngle = currentAngle;
+                const targetAngle = startAngle + extraRotations + randomOffset;
+                const startTime = performance.now();
+
+                lastSegmentIndex = getWinningIndex(currentAngle);
+
+                function easeOutCubic(t) {
+                    return 1 - Math.pow(1 - t, 3);
+                }
+
+                function animate(now) {
+                    const elapsed = now - startTime;
+                    const progress = Math.min(elapsed / duration, 1);
+                    const eased = easeOutCubic(progress);
+
+                    currentAngle = startAngle + (targetAngle - startAngle) * eased;
+
+                    const parent = canvas ? canvas.parentElement : null;
+                    if (parent) drawWheel(parent.clientWidth);
+
+                    const currentIndex = getWinningIndex(currentAngle);
+                    if (currentIndex !== lastSegmentIndex) {
+                        lastSegmentIndex = currentIndex;
+                        playTickSound();
+                        triggerPointerTick();
+                    }
+
+                    if (progress < 1) {
+                        requestAnimationFrame(animate);
+                    } else {
+                        currentAngle = currentAngle % (Math.PI * 2);
+                        const winningIndex = getWinningIndex(currentAngle);
+                        isSpinning = false;
+                        finishSpin(winningIndex);
+                    }
+                }
+
+                requestAnimationFrame(animate);
+            }
+
+            // --- Finalisation d'un tirage ---
+            function finishSpin(winningIndex) {
+                if (winningIndex < 0 || winningIndex >= remainingNumbers.length) {
+                    updateUI();
+                    return;
+                }
+
+                const selectedNumber = remainingNumbers[winningIndex];
+                const colorInfo = getSegmentColor(selectedNumber);
+
+                // Retirer immédiatement le numéro de la roue et l'ajouter à l'historique
+                remainingNumbers.splice(winningIndex, 1);
+                drawnHistory.unshift({
+                    value: selectedNumber,
+                    bg: colorInfo.bg,
+                    text: colorInfo.text
+                });
+
+                // Sauvegarde automatique dans localStorage
+                saveStateToStorage();
+
+                // Son & confettis
+                playWinSound();
+                launchConfetti();
+
+                // Afficher le résultat dans la modale
+                if (modalNumberEl && modalSubtitleEl && resultModal) {
+                    modalNumberEl.textContent = selectedNumber;
+                    modalNumberEl.style.backgroundColor = colorInfo.bg;
+                    modalNumberEl.style.color = colorInfo.text;
+                    modalSubtitleEl.textContent = `Il reste ${remainingNumbers.length} numéro${remainingNumbers.length > 1 ? 's' : ''} sur la roue.`;
+                    resultModal.classList.remove('hidden');
+                    resultModal.classList.add('flex');
+                }
+
+                updateUI();
+                resizeAndDraw();
+            }
+
+            // --- Confettis ---
+            function launchConfetti() {
+                if (!confettiCanvas || !confettiCtx) return;
+                confettiCanvas.width = window.innerWidth;
+                confettiCanvas.height = window.innerHeight;
+
+                const pieces = Array.from({ length: 85 }, () => ({
+                    x: window.innerWidth / 2 + (Math.random() - 0.5) * 160,
+                    y: window.innerHeight / 2 - 40,
+                    vx: (Math.random() - 0.5) * 14,
+                    vy: -(Math.random() * 10 + 5),
+                    size: Math.random() * 7 + 4,
+                    color: PALETTE[Math.floor(Math.random() * PALETTE.length)].bg,
+                    rotation: Math.random() * Math.PI * 2,
+                    vRot: (Math.random() - 0.5) * 0.25,
+                    opacity: 1
+                }));
+
+                function step() {
+                    confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+                    let alive = false;
+                    pieces.forEach(p => {
+                        p.x += p.vx;
+                        p.y += p.vy;
+                        p.vy += 0.35;
+                        p.rotation += p.vRot;
+                        p.opacity -= 0.012;
+                        if (p.opacity > 0 && p.y < confettiCanvas.height + 20) {
+                            alive = true;
+                            confettiCtx.save();
+                            confettiCtx.globalAlpha = Math.max(0, p.opacity);
+                            confettiCtx.translate(p.x, p.y);
+                            confettiCtx.rotate(p.rotation);
+                            confettiCtx.fillStyle = p.color;
+                            confettiCtx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+                            confettiCtx.restore();
+                        }
+                    });
+                    if (alive) {
+                        requestAnimationFrame(step);
+                    } else {
+                        confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+                    }
+                }
+                requestAnimationFrame(step);
+            }
+
+            // --- Export / Import JSON ---
+            function exportStateJSON() {
+                try {
+                    const data = {
+                        remainingNumbers,
+                        drawnHistory,
+                        soundEnabled,
+                        exportedAt: new Date().toISOString()
+                    };
+                    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `roue-fortune-52-${new Date().toISOString().slice(0, 10)}.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    URL.revokeObjectURL(url);
+                    showToast('Sauvegarde JSON exportée.');
+                } catch (err) {
+                    showToast('Erreur lors de l’export JSON.');
+                }
+            }
+
+            function importStateJSON(file) {
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    try {
+                        const parsed = JSON.parse(e.target.result);
+                        if (!Array.isArray(parsed.remainingNumbers) || !Array.isArray(parsed.drawnHistory)) {
+                            showToast('Fichier JSON invalide.');
+                            return;
+                        }
+                        remainingNumbers = parsed.remainingNumbers;
+                        drawnHistory = parsed.drawnHistory;
+                        if (typeof parsed.soundEnabled === 'boolean') {
+                            soundEnabled = parsed.soundEnabled;
+                        }
+                        saveStateToStorage();
+                        syncSoundIcons();
+                        updateUI();
+                        resizeAndDraw();
+                        showToast('Sauvegarde importée avec succès !');
+                    } catch (err) {
+                        showToast('Impossible de lire ce fichier JSON.');
+                    }
+                };
+                reader.readAsText(file);
+            }
+
+            // --- Initialisation ---
+            function init() {
+                canvas = document.getElementById('wheel-canvas');
+                ctx = canvas ? canvas.getContext('2d') : null;
+                confettiCanvas = document.getElementById('confetti-canvas');
+                confettiCtx = confettiCanvas ? confettiCanvas.getContext('2d') : null;
+
+                spinBtn = document.getElementById('spin-btn');
+                centerSpinBtn = document.getElementById('center-spin-btn');
+                resetBtn = document.getElementById('reset-btn');
+                soundToggleBtn = document.getElementById('sound-toggle-btn');
+                iconSoundOn = document.getElementById('icon-sound-on');
+                iconSoundOff = document.getElementById('icon-sound-off');
+                wheelPointer = document.getElementById('wheel-pointer');
+                remainingCountEl = document.getElementById('remaining-count');
+                drawnCountEl = document.getElementById('drawn-count');
+                historyListEl = document.getElementById('history-list');
+                historyEmptyEl = document.getElementById('history-empty');
+
+                resultModal = document.getElementById('result-modal');
+                modalNumberEl = document.getElementById('modal-number');
+                modalSubtitleEl = document.getElementById('modal-subtitle');
+                closeResultBtn = document.getElementById('close-result-btn');
+
+                resetModal = document.getElementById('reset-modal');
+                cancelResetBtn = document.getElementById('cancel-reset-btn');
+                confirmResetBtn = document.getElementById('confirm-reset-btn');
+
+                exportBtn = document.getElementById('export-btn');
+                importBtn = document.getElementById('import-btn');
+                importFileInput = document.getElementById('import-file-input');
+                toastEl = document.getElementById('toast');
+
+                // Chargement de la sauvegarde locale
+                loadStateFromStorage();
+                syncSoundIcons();
+                updateUI();
+                resizeAndDraw();
+
+                // Événements
+                spinBtn.addEventListener('click', startSpin);
+                centerSpinBtn.addEventListener('click', startSpin);
+
+                soundToggleBtn.addEventListener('click', () => {
+                    soundEnabled = !soundEnabled;
+                    syncSoundIcons();
+                    saveStateToStorage();
+                    showToast(soundEnabled ? 'Son activé' : 'Son coupé');
+                });
+
+                closeResultBtn.addEventListener('click', () => {
+                    resultModal.classList.add('hidden');
+                    resultModal.classList.remove('flex');
+                });
+
+                resetBtn.addEventListener('click', () => {
+                    resetModal.classList.remove('hidden');
+                    resetModal.classList.add('flex');
+                });
+
+                cancelResetBtn.addEventListener('click', () => {
+                    resetModal.classList.add('hidden');
+                    resetModal.classList.remove('flex');
+                });
+
+                confirmResetBtn.addEventListener('click', () => {
+                    remainingNumbers = createFullNumberList();
+                    drawnHistory = [];
+                    currentAngle = 0;
+                    saveStateToStorage();
+                    resetModal.classList.add('hidden');
+                    resetModal.classList.remove('flex');
+                    updateUI();
+                    resizeAndDraw();
+                    showToast('Roue réinitialisée (1 à 52).');
+                });
+
+                exportBtn.addEventListener('click', exportStateJSON);
+                importBtn.addEventListener('click', () => importFileInput.click());
+                importFileInput.addEventListener('change', (e) => {
+                    if (e.target.files && e.target.files[0]) {
+                        importStateJSON(e.target.files[0]);
+                        e.target.value = '';
+                    }
+                });
+
+                // Raccourci clavier : barre Espace pour tourner
+                window.addEventListener('keydown', (e) => {
+                    if (e.code === 'Space' && resultModal.classList.contains('hidden') && resetModal.classList.contains('hidden')) {
+                        e.preventDefault();
+                        startSpin();
+                    }
+                });
+
+                window.addEventListener('resize', resizeAndDraw);
+            }
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', init);
+            } else {
+                init();
+            }
+        })();
+    </script>
+</body>
+</html>
